@@ -94,6 +94,7 @@ const isSavedDraft = (x: unknown): x is SavedDraft => {
       !isFiniteNumber(x.unitPrice) ||
       typeof x.payerId !== 'string' ||
       !(x.sharers === undefined || (Array.isArray(x.sharers) && x.sharers.every((id) => typeof id === 'string')))
+      !(x.even === undefined || typeof x.even === 'boolean') ||
     ) {
       return false;
     }

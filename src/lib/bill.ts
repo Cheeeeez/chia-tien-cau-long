@@ -61,6 +61,7 @@ function assertBill(x: unknown): asserts x is Bill {
     if (typeof q.q !== 'number' || !Number.isFinite(q.q) || q.q <= 0 || q.q > 1000) fail();
     if (!isInt(q.u, 1, 100_000_000)) fail();
     if (!isInt(q.by, 0, last)) fail();
+    if (q.eq !== undefined && q.eq !== 1) fail();
     if (q.s !== undefined) {
       if (!Array.isArray(q.s) || q.s.length < 1) return fail();
       let prev = -1;
@@ -149,6 +150,7 @@ export function draftToBill(roster: Member[], draft: Draft, debts: Debt[]): Bill
       u: x.unitPrice,
       by: ids.indexOf(x.payerId),
     };
+    if (x.even) exp.eq = 1;
     if (x.sharers) {
       const chosen = new Set(x.sharers.filter((id) => players.includes(id)));
       if (chosen.size < players.length) exp.s = ids.flatMap((id, i) => (chosen.has(id) ? [i] : []));

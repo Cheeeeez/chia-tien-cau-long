@@ -48,10 +48,12 @@ function WeightInput({ value, onCommit }: { value: number; onCommit: (w: number)
   );
 }
 
-function SharerPicker({ players, sharers, onChange }: {
+function SharerPicker({ players, sharers, even, onChange, onEvenChange }: {
   players: Member[];
   sharers: string[] | undefined;
+  even: boolean;
   onChange: (sharers: string[] | undefined) => void;
+  onEvenChange: (even: boolean | undefined) => void;
 }) {
   const all = sharers === undefined;
   const count = all ? players.length : players.filter((m) => sharers.includes(m.id)).length;
@@ -74,6 +76,16 @@ function SharerPicker({ players, sharers, onChange }: {
           Chọn người
         </button>
       </div>
+      <span class="field-label">Cách chia</span>
+      <div class="segmented" role="group" aria-label="Cách chia">
+        <button type="button" class={even ? 'neutral' : 'primary'} aria-pressed={!even} onClick={() => onEvenChange(undefined)}>
+          Theo suất
+        </button>
+        <button type="button" class={even ? 'primary' : 'neutral'} aria-pressed={even} onClick={() => onEvenChange(true)}>
+          Chia đều
+        </button>
+      </div>
+      {even && <span class="hint">Mỗi người 1 phần, không tính suất (hợp với tiền gửi xe, nước…).</span>}
       {all ? (
         <span class="hint">
           {count > 0
@@ -347,7 +359,13 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
             </select>
-            <SharerPicker players={players} sharers={x.sharers} onChange={(sharers) => patchExpense(x.key, { sharers })} />
+            <SharerPicker
+              players={players}
+              sharers={x.sharers}
+              even={x.even === true}
+              onChange={(sharers) => patchExpense(x.key, { sharers })}
+              onEvenChange={(even) => patchExpense(x.key, { even })}
+            />
             <div class="row-actions between">
               <strong>{formatVnd(expenseAmount(x.qty, x.unitPrice))}</strong>
               <button

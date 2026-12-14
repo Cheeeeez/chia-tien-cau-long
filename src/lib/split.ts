@@ -48,15 +48,17 @@ export function settle(bill: Bill): Settlement {
   // Gộp các khoản cùng nhóm người chia (chỉ tính người có suất > 0), mỗi nhóm chia theo hệ số và phần dư lớn nhất; toàn bộ là số nguyên đồng.
   const units = bill.p.map((x) => Math.round(x.w * 2));
   const shares = new Array<number>(n).fill(0);
-  const groups = new Map<string, { members: number[]; amount: number }>();
+  const ones = bill.p.map((_, i) => (units[i] > 0 ? 1 : 0));
+  const groups = new Map<string, { members: number[]; amount: number; even: boolean }>();
   bill.e.forEach((x, k) => {
     const members = (x.s ?? bill.p.map((_, i) => i)).filter((i) => units[i] > 0);
-    const key = members.join(',');
+    const even = x.eq === 1;
+    const key = members.join(',') + (even ? '|eq' : '');
     const g = groups.get(key);
     if (g) g.amount += amounts[k];
-    else groups.set(key, { members, amount: amounts[k] });
+    else groups.set(key, { members, amount: amounts[k], even });
   });
-  for (const g of groups.values()) allocate(g.amount, g.members, units, shares);
+  for (const g of groups.values()) allocate(g.amount, g.members, g.even ? ones : units, shares);
 
   const paid = new Array<number>(n).fill(0);
   bill.e.forEach((x, k) => {

@@ -143,3 +143,22 @@ describe('settle', () => {
     expect(s.deferred.map((t) => [names[t.from], names[t.to], t.amount])).toEqual([['B', 'A', 15000]]);
   });
 });
+
+describe('chia đều theo đầu người (eq)', () => {
+  const p = [{ n: 'A', w: 2 }, { n: 'B', w: 1 }, { n: 'C', w: 1 }, { n: 'D', w: 0 }];
+  it('eq: mỗi người có suất > 0 một phần', () => {
+    const s = settle({ v: 1, d: '2026-01-01', p, e: [{ l: 'Gửi xe', q: 1, u: 30000, by: 0, eq: 1 }] });
+    expect(s.shares).toEqual([10000, 10000, 10000, 0]);
+  });
+  it('không eq: theo suất', () => {
+    const s = settle({ v: 1, d: '2026-01-01', p, e: [{ l: 'Gửi xe', q: 1, u: 30000, by: 0 }] });
+    expect(s.shares).toEqual([15000, 7500, 7500, 0]);
+  });
+  it('eq và không eq cùng nhóm người không bị gộp', () => {
+    const s = settle({ v: 1, d: '2026-01-01', p, e: [
+      { l: 'Sân', q: 1, u: 40000, by: 0 },
+      { l: 'Gửi xe', q: 1, u: 30000, by: 0, eq: 1 },
+    ] });
+    expect(s.shares).toEqual([20000 + 10000, 10000 + 10000, 10000 + 10000, 0]);
+  });
+});
