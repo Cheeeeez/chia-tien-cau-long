@@ -85,7 +85,8 @@ async function reloadBranch(page: Page): Promise<void> {
 export interface Prepared {
   context: BrowserContext;
   page: Page;
-  court: number;
+  /** Sân đã chọn cho từng mục của `intent.items`, cùng thứ tự. */
+  courts: number[];
   summary: Summary;
   screenshot: string;
   /** Phiên Alobo sau khi dùng (token có thể đã được làm mới) để lưu lại; chỉ có khi đặt bằng tài khoản. */
@@ -289,8 +290,6 @@ export async function prepare(intent: BookingIntent, booker: Booker): Promise<Pr
     // Hàng sân không đúng khung giờ yêu cầu thì bỏ chọn và thử sân kế tiếp.
     const before = await shot(page);
     const grid = measureGrid(before, await jpeg(page));
-    const cols = slotColumns(intent.start, intent.end);
-    const candidates = intent.court ? [intent.court] : COURT_PRIORITY;
     const selectedCols = (s: Shot, c: number) =>
       Array.from({ length: GRID.cols }, (_, col) => col).filter((col) => {
         const p = cellCenter(col, c, grid);
@@ -305,16 +304,8 @@ export async function prepare(intent: BookingIntent, booker: Booker): Promise<Pr
       }
       throw new HttpError('Không bỏ chọn được ô trên bảng lịch', 502, await jpeg(page));
     };
-
-    let court: number | undefined;
-    let anyFree = false;
-    for (const c of candidates) {
-      const free = cols.every((col) => {
-        const p = cellCenter(col, c, grid);
-        return isFree(before.rgb(p.x, p.y));
-      });
-      if (!free) continue;
-      anyFree = true;
+    /** Chọn các cột `cols` ở hàng sân `c`; đúng từng cột đó thì true, Alobo chọn khác đi thì bỏ chọn hàng và trả false. */
+    const selectRow = async (c: number, cols: number[]): Promise<boolean> => {
       let sel = selectedCols(await shot(page), c);
       for (const col of cols) {
         if (sel.includes(col)) continue;
@@ -322,25 +313,49 @@ export async function prepare(intent: BookingIntent, booker: Booker): Promise<Pr
         await page.waitForTimeout(400);
         sel = selectedCols(await shot(page), c);
       }
-      if (sel.length === cols.length && cols.every((col) => sel.includes(col))) {
-        court = c;
-        break;
-      }
+      if (sel.length === cols.length && cols.every((col) => sel.includes(col))) return true;
       console.log(`Sân ${c}: trống nhưng Alobo chọn cột [${sel}] thay vì [${cols}], bỏ qua`);
       await clearRow(c);
-    }
-    if (!court) {
-      const range = `${intent.start}–${intent.end} ngày ${dmy(intent.date)}`;
-      const which = intent.court ? `Sân C.Lông ${intent.court}` : 'Các sân còn trống';
-      throw new HttpError(
-        anyFree
-          ? `${which} không đặt đúng được khung ${range} (Alobo tự đổi khung giờ theo quy định khoảng cách giữa các ca)`
-          : intent.court
-            ? `Sân C.Lông ${intent.court} không trống ${range}`
-            : `Không còn sân trống ${range}`,
-        422,
-        await jpeg(page),
-      );
+      return false;
+    };
+
+    // Mục chỉ định sân đi trước để mục "sân nào cũng được" không chiếm mất sân người dùng đã chọn.
+    const courts: number[] = [];
+    const taken = new Set<number>(intent.items.flatMap((it) => (it.court ? [it.court] : [])));
+    const order = intent.items.map((_, i) => i).sort((x, y) => Number(intent.items[x].court === null) - Number(intent.items[y].court === null));
+    for (const i of order) {
+      const item = intent.items[i];
+      const cols = slotColumns(item.start, item.end);
+      const candidates = item.court ? [item.court] : COURT_PRIORITY.filter((c) => !taken.has(c));
+      let chosen: number | undefined;
+      let anyFree = false;
+      for (const c of candidates) {
+        const free = cols.every((col) => {
+          const p = cellCenter(col, c, grid);
+          return isFree(before.rgb(p.x, p.y));
+        });
+        if (!free) continue;
+        anyFree = true;
+        if (await selectRow(c, cols)) {
+          chosen = c;
+          break;
+        }
+      }
+      if (!chosen) {
+        const when = `${item.start}–${item.end} ngày ${dmy(intent.date)}`;
+        const which = item.court ? `Sân C.Lông ${item.court}` : 'Các sân còn trống';
+        throw new HttpError(
+          anyFree
+            ? `${which} không đặt đúng được khung ${when} (Alobo tự đổi khung giờ theo quy định khoảng cách giữa các ca)`
+            : item.court
+              ? `Sân C.Lông ${item.court} không trống ${when}`
+              : `Không còn sân trống ${when}`,
+          422,
+          await jpeg(page),
+        );
+      }
+      courts[i] = chosen;
+      taken.add(chosen);
     }
 
     // 7. tiếp theo
@@ -373,12 +388,12 @@ export async function prepare(intent: BookingIntent, booker: Booker): Promise<Pr
       console.error('Không parse được tóm tắt, texts =', JSON.stringify(texts));
       throw e;
     }
-    const diff = diffSummary(summary, intent, COURTS[court - 1]);
+    const diff = diffSummary(summary, intent, courts.map((c) => COURTS[c - 1]));
     if (diff) throw new HttpError(`Alobo hiển thị khác yêu cầu: ${diff}`, 422, await jpeg(page));
 
     const screenshot = await jpeg(page);
     const fresh = booker.kind === 'account' ? await context.storageState({ indexedDB: true }) : undefined;
-    return { context, page, court, summary, screenshot, state: fresh };
+    return { context, page, courts, summary, screenshot, state: fresh };
   } catch (e) {
     await context.close().catch(() => {});
     throw e;

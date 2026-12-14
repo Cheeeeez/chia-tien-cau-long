@@ -8,7 +8,7 @@ import { clientKey } from './clientip.js';
 import { config } from './config.js';
 import { HttpError, SessionExpiredError } from './errors.js';
 import { MAX_IMAGE_BYTES, decodeImage } from './image.js';
-import { normalizePhone, validateDate, validateIntent, validateName, vnToday, type BookingIntent } from './intent.js';
+import { normalizePhone, validateDate, validateIntent, validateName, validateSlot, vnToday, type BookingIntent, type BookingItem } from './intent.js';
 import { parseCommand } from './llm.js';
 import { Pool } from './pool.js';
 import { FailureLimiter } from './ratelimit.js';
@@ -188,7 +188,7 @@ async function createBooking(caller: Caller, body: Record<string, unknown>) {
       release,
     };
     sessions.set(id, s);
-    return { id, intent: { ...intent, court: p.court }, summary: p.summary, screenshot: p.screenshot, expiresAt: s.expiresAt };
+    return { id, intent: { ...intent, items: intent.items.map((it, i) => ({ ...it, court: p.courts[i] })) }, summary: p.summary, screenshot: p.screenshot, expiresAt: s.expiresAt };
   } finally {
     starting.delete(owner);
   }
@@ -226,11 +226,12 @@ function availabilityFor(date: string): Promise<AvailabilityResult> {
 /** Chỉ đọc bảng lịch Alobo, không cần đăng nhập. `{ command }` được hiểu thành ngày + khung giờ để máy khách điền sẵn form. */
 async function getAvailability(body: Record<string, unknown>) {
   const today = vnToday();
-  let query: { date: string; start: string; end: string } | undefined;
+  let query: { date: string; start: string; end: string; items: BookingItem[] } | undefined;
   let date: string;
   if (typeof body.command === 'string') {
-    const { date: d, start, end } = validateIntent(await parseCommand(body.command, today), today);
-    query = { date: d, start, end };
+    const { date: d, items } = validateIntent(await parseCommand(body.command, today), today);
+    // `start`/`end` là khung của mục đầu (để form điền sẵn như cũ); `items` là đủ các sân người dùng nói.
+    query = { date: d, start: items[0].start, end: items[0].end, items };
     date = d;
   } else {
     date = validateDate(body.date, today);
@@ -268,7 +269,8 @@ const endpointOf = (body: Record<string, unknown>): string => {
 function createWatch(body: Record<string, unknown>) {
   assertPushEnabled();
   const sub = validateSubscription(body.subscription);
-  const { date, start, end } = validateIntent({ date: body.date, start: body.start, end: body.end, court: null }, vnToday());
+  const date = validateDate(body.date, vnToday());
+  const { start, end } = validateSlot(body.start, body.end);
   const threshold = body.threshold;
   if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold < 1 || threshold > 5) {
     throw new HttpError('Ngưỡng báo phải từ 1 đến 5 sân', 400);

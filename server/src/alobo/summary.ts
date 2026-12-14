@@ -1,11 +1,17 @@
 import { HttpError } from '../errors.js';
 import type { BookingIntent } from '../intent.js';
 
-export interface Summary {
-  date: string; // YYYY-MM-DD
-  court: string;
+/** Một sân trên trang tóm tắt, đã gộp các dòng theo khung giá thành một khoảng liền. */
+export interface SummaryLine {
+  court: string; // "C.Lông 4"
   start: string;
   end: string;
+}
+
+export interface Summary {
+  date: string; // YYYY-MM-DD
+  /** Theo thứ tự sân xuất hiện trên trang. */
+  lines: SummaryLine[];
   total: number;
 }
 
@@ -38,25 +44,39 @@ export function parseSummary(texts: string[]): Summary {
   const totalM = /Số tiền cần thanh toán\s+([\d.]+)\s₫/.exec(texts.join('\n'));
   if (!date || lines.length === 0) throw fail();
 
-  // Alobo tách một lượt đặt thành nhiều dòng theo khung giá: phải cùng sân và nối liền nhau.
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].court !== lines[0].court || lines[i].start !== lines[i - 1].end) throw fail();
+  // Alobo tách mỗi sân thành nhiều dòng theo khung giá: các dòng của cùng một sân phải nối liền nhau.
+  // Các sân có thể xen kẽ nhau nên gom theo tên sân (giữ thứ tự xuất hiện đầu tiên).
+  const byCourt = new Map<string, SummaryLine>();
+  for (const l of lines) {
+    const cur = byCourt.get(l.court);
+    if (!cur) byCourt.set(l.court, { court: l.court, start: l.start, end: l.end });
+    else if (l.start === cur.end) cur.end = l.end;
+    else throw fail();
   }
   return {
     date,
-    court: lines[0].court,
-    start: lines[0].start,
-    end: lines[lines.length - 1].end,
+    lines: [...byCourt.values()],
     total: totalM ? Number(totalM[1].replace(/\./g, '')) : lines.reduce((sum, l) => sum + l.price, 0),
   };
 }
 
 const dmy = (d: string) => d.split('-').reverse().join('/');
 
-/** Mô tả trường đầu tiên lệch so với yêu cầu, `null` nếu khớp. */
-export function diffSummary(s: Summary, intent: BookingIntent, courtLabel: string): string | null {
+const range = (l: { start: string; end: string }) => `${l.start}–${l.end}`;
+
+/**
+ * Mô tả điểm lệch đầu tiên so với yêu cầu, `null` nếu khớp. `expected[i]` là sân (nhãn "C.Lông N") đã chọn cho `intent.items[i]`.
+ * Alobo phải hiện đúng các sân đó, mỗi sân đúng khung giờ, không thừa sân nào.
+ */
+export function diffSummary(s: Summary, intent: BookingIntent, expected: string[]): string | null {
   if (s.date !== intent.date) return `ngày (${dmy(s.date)})`;
-  if (s.court !== courtLabel) return `sân (${s.court})`;
-  if (s.start !== intent.start || s.end !== intent.end) return `giờ (${s.start}–${s.end})`;
+  for (let i = 0; i < intent.items.length; i++) {
+    const want = intent.items[i];
+    const got = s.lines.find((l) => l.court === expected[i]);
+    if (!got) return `thiếu ${expected[i]}`;
+    if (got.start !== want.start || got.end !== want.end) return `giờ ${got.court} (${range(got)}, yêu cầu ${range(want)})`;
+  }
+  const extra = s.lines.find((l) => !expected.includes(l.court));
+  if (extra) return `thừa ${extra.court}`;
   return null;
 }

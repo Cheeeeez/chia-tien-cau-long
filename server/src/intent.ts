@@ -1,10 +1,18 @@
 import { HttpError } from './errors.js';
 
-export interface BookingIntent {
-  date: string; // YYYY-MM-DD
+/** Một sân + một khung giờ trong lượt đặt. */
+export interface BookingItem {
   start: string; // HH:MM
   end: string; // HH:MM
   court: number | null;
+}
+
+/** Số sân tối đa trong một lượt đặt (một đơn Alobo). */
+export const MAX_ITEMS = 4;
+
+export interface BookingIntent {
+  date: string; // YYYY-MM-DD
+  items: BookingItem[]; // 1–MAX_ITEMS mục, cùng ngày, mỗi sân tối đa một mục
 }
 
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -46,24 +54,49 @@ export function validateDate(raw: unknown, today: string): string {
   return raw as string;
 }
 
+/** Kiểm một khung giờ [start, end): trong 05:00–24:00, tròn 30 phút, không cắt ngang ca 18:00–20:00. Trả lại đúng hai chuỗi đó. */
+export function validateSlot(rawStart: unknown, rawEnd: unknown): { start: string; end: string } {
+  const s = minutes(rawStart, 'bắt đầu');
+  const e = minutes(rawEnd, 'kết thúc');
+  if (s < 300 || s >= e || e > 1440) throw bad('Khung giờ phải nằm trong 05:00–24:00 và giờ bắt đầu trước giờ kết thúc');
+  if (cutsFixedBlock(s, e)) {
+    throw bad('Khung 18:00–20:00 là một ca cố định, không đặt lẻ một phần được: hãy đặt trọn 18:00–20:00 (hoặc trùm cả khung này)');
+  }
+  return { start: rawStart as string, end: rawEnd as string };
+}
+
+function validateCourt(court: unknown): number | null {
+  const c = court ?? null;
+  if (c !== null && !(typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= 10)) throw bad('Sân phải từ 1 đến 10');
+  return c;
+}
+
+/**
+ * Nhận dạng mới `{ date, items: [{ start, end, court }] }` hoặc dạng cũ một sân `{ date, start, end, court }` (thành một mục).
+ * Tối đa MAX_ITEMS mục và mỗi sân chỉ xuất hiện một lần (nhiều mục `court: null` thì được).
+ */
 export function validateIntent(raw: unknown, today: string): BookingIntent {
   if (!raw || typeof raw !== 'object') throw bad('Yêu cầu đặt sân không hợp lệ');
   const r = raw as Record<string, unknown>;
 
   const date = validateDate(r.date, today);
 
-  const s = minutes(r.start, 'bắt đầu');
-  const e = minutes(r.end, 'kết thúc');
-  if (s < 300 || s >= e || e > 1440) throw bad('Khung giờ phải nằm trong 05:00–24:00 và giờ bắt đầu trước giờ kết thúc');
-  if (cutsFixedBlock(s, e)) {
-    throw bad('Khung 18:00–20:00 là một ca cố định, không đặt lẻ một phần được: hãy đặt trọn 18:00–20:00 (hoặc trùm cả khung này)');
-  }
+  const rawItems = Array.isArray(r.items) ? (r.items as unknown[]) : [{ start: r.start, end: r.end, court: r.court }];
+  if (rawItems.length < 1) throw bad('Chưa có sân nào để đặt');
+  if (rawItems.length > MAX_ITEMS) throw bad(`Mỗi lượt đặt tối đa ${MAX_ITEMS} sân`);
 
-  const court = r.court ?? null;
-  if (court !== null && !(typeof court === 'number' && Number.isInteger(court) && court >= 1 && court <= 10)) {
-    throw bad('Sân phải từ 1 đến 10');
+  const items: BookingItem[] = rawItems.map((it) => {
+    if (!it || typeof it !== 'object') throw bad('Yêu cầu đặt sân không hợp lệ');
+    const o = it as Record<string, unknown>;
+    return { ...validateSlot(o.start, o.end), court: validateCourt(o.court) };
+  });
+  const used = new Set<number>();
+  for (const { court } of items) {
+    if (court === null) continue;
+    if (used.has(court)) throw bad(`Sân ${court} xuất hiện hai lần: mỗi sân chỉ đặt một khung giờ mỗi lượt`);
+    used.add(court);
   }
-  return { date, start: r.start as string, end: r.end as string, court };
+  return { date, items };
 }
 
 /** Về dạng 9 chữ số không có số 0 đầu (Alobo tự thêm). */

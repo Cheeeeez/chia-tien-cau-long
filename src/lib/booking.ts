@@ -17,23 +17,61 @@ export function fixedBlockError(start: string, end: string): string | null {
   return cuts ? 'Ca 18:00–20:00 là một ô cố định: hãy đặt trọn 18:00–20:00 (hoặc trùm cả ca), không đặt lẻ một phần.' : null;
 }
 
-export type BookingRequest =
-  | { command: string }
-  | { date: string; start: string; end: string; court: number | null };
+/** Một sân + một khung giờ; `court` null là "sân nào cũng được". */
+export interface BookingItem {
+  start: string;
+  end: string;
+  court: number | null;
+}
 
-export interface Summary {
+/** Số sân tối đa trong một lượt đặt (một đơn Alobo). Trùng với `MAX_ITEMS` ở server/src/intent.ts. */
+export const MAX_ITEMS = 4;
+
+export interface BookingForm {
   date: string;
+  items: BookingItem[];
+}
+
+export type BookingRequest = { command: string } | BookingForm;
+
+/**
+ * Lý do các hàng của form không đặt được (cắt ngang ca cố định, trùng sân), kèm số hàng cho dễ tìm; null nếu hợp lệ.
+ * Chỉ kiểm khung giờ khi giờ bắt đầu trước giờ kết thúc, giống nút đặt.
+ */
+export function itemsError(items: BookingItem[]): string | null {
+  const seen = new Set<number>();
+  for (let i = 0; i < items.length; i++) {
+    const { start, end, court } = items[i];
+    const label = items.length > 1 ? `Sân ${i + 1}: ` : '';
+    if (toMinutes(start) >= toMinutes(end)) return `${label}giờ bắt đầu phải trước giờ kết thúc.`;
+    const cut = fixedBlockError(start, end);
+    if (cut) return label + cut;
+    if (court !== null) {
+      if (seen.has(court)) return `C.Lông ${court} bị chọn hai lần: mỗi sân chỉ đặt một khung giờ mỗi lượt.`;
+      seen.add(court);
+    }
+  }
+  return null;
+}
+
+/** Một dòng trên trang tóm tắt của Alobo: một sân, đã gộp các khung giá thành một khoảng liền. */
+export interface SummaryLine {
   court: string;
   start: string;
   end: string;
+}
+
+export interface Summary {
+  date: string;
+  lines: SummaryLine[];
   total: number;
 }
 
 /** Bảng lịch Alobo của một ngày (chỉ đọc). */
 export interface Availability {
   date: string;
-  /** Có khi gửi câu lệnh: ngày + khung giờ máy chủ hiểu được, để điền sẵn form. */
-  query?: { date: string; start: string; end: string };
+  /** Có khi gửi câu lệnh: ngày + khung giờ máy chủ hiểu được (`start`/`end` là của sân đầu, `items` là mọi sân), để điền sẵn form. */
+  query?: { date: string; start: string; end: string; items: BookingItem[] };
   /** `free[sân - 1][cột]`: ô trống; cột 0 = 05:00, mỗi cột 30 phút. */
   free: boolean[][];
   /** Ảnh bảng lịch (JPEG data URL). */

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   BOOKING_API_URL,
   BookingError,
+  MAX_ITEMS,
   cancelBooking,
   checkAvailability,
   checkSession,
@@ -9,7 +10,7 @@ import {
   deleteAccount,
   payBooking,
   prepareBooking,
-  fixedBlockError,
+  itemsError,
   parseWatchLink,
   signIn,
   signOut,
@@ -17,6 +18,8 @@ import {
   toPaymentImage,
   type Auth,
   type Availability as AvailabilityResult,
+  type BookingForm,
+  type BookingItem,
   type BookingRequest,
   type Confirmed,
   type Paid,
@@ -67,8 +70,11 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
   const [link] = useState(() => (restored ? null : parseWatchLink(location.search, today())));
   const [mode, setMode] = useState<'command' | 'form'>(restored?.mode ?? (link ? 'form' : 'command'));
   const [command, setCommand] = useState(restored?.command ?? '');
-  const [form, setForm] = useState(
-    restored?.form ?? (link ? { ...link, court: null as number | null } : { date: today(), start: '18:00', end: '20:00', court: null as number | null }),
+  const [form, setForm] = useState<BookingForm>(
+    restored?.form ??
+      (link
+        ? { date: link.date, items: [{ start: link.start, end: link.end, court: null }] }
+        : { date: today(), items: [{ start: '18:00', end: '20:00', court: null }] }),
   );
   const [phase, setPhase] = useState<Phase>(restored?.phase ?? 'idle');
   const [error, setError] = useState<BookingError | null>(null);
@@ -123,7 +129,9 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
   const busy = phase === 'preparing' || phase === 'confirming' || phase === 'paying';
   const hasCode = settings.code.trim() !== '';
   const identified = who === 'guest' ? settings.name.trim() !== '' && settings.phone.trim() !== '' : session !== '';
-  const timeError = mode === 'form' ? fixedBlockError(form.start, form.end) : null;
+  const timeError = mode === 'form' ? itemsError(form.items) : null;
+  // Availability và theo dõi sân trống chỉ xem khung giờ của sân đầu.
+  const first = form.items[0];
   const ready = hasCode && identified && !timeError && (mode === 'form' || command.trim() !== '');
   // Xem sân trống chỉ đọc nên không cần tên/SĐT hay đăng nhập, chỉ cần mã truy cập.
   const canCheck = hasCode && !busy && !checking && !timeError && (mode === 'form' ? form.date !== '' : command.trim() !== '');
@@ -131,8 +139,8 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
   const shownAvailability = availability && mode === 'form' && availability.date === form.date ? availability : null;
   // Chỉ theo dõi được khi đã xem sân trống của đúng ngày đang chọn và khung giờ hợp lệ.
   const watchCandidate =
-    shownAvailability && !timeError && toMinutes(form.end) > toMinutes(form.start)
-      ? { date: form.date, start: form.start, end: form.end }
+    shownAvailability && !timeError && toMinutes(first.end) > toMinutes(first.start)
+      ? { date: form.date, start: first.start, end: first.end }
       : null;
 
   // Tự xem sân trống khi mở từ thông báo, rồi bỏ tham số khỏi URL để tải lại trang không lặp lại.
@@ -205,7 +213,7 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
       const r = await checkAvailability(auth, mode === 'command' ? { command: command.trim() } : { date: form.date });
       setAvailability(r);
       if (r.query) {
-        setForm({ ...form, date: r.query.date, start: r.query.start, end: r.query.end });
+        setForm({ date: r.query.date, items: r.query.items });
         setMode('form');
       }
     } catch (e) {
@@ -215,11 +223,27 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
     }
   }
 
-  /** Điền sẵn form theo sân trống được chọn rồi đưa người dùng tới nút chuẩn bị; không tự đặt. */
+  function setItem(i: number, patch: Partial<BookingItem>) {
+    setForm((f) => ({ ...f, items: f.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
+  }
+
+  /**
+   * Điền sẵn form theo sân trống được chọn rồi đưa người dùng tới nút chuẩn bị; không tự đặt.
+   * Chọn thêm sân thứ hai, thứ ba… thì thêm hàng: sân đã có trong form thì chỉ đổi giờ, hàng nào chưa chọn sân thì điền vào đó.
+   */
   function pickCourt(court: number, start: string, end: string) {
     if (!availability) return;
+    const entry: BookingItem = { start, end, court };
+    const items = mode === 'form' && availability.date === form.date ? form.items : [];
+    const at = items.findIndex((it) => it.court === court);
+    const empty = items.findIndex((it) => it.court === null);
+    let next: BookingItem[];
+    if (at >= 0) next = items.map((it, j) => (j === at ? entry : it));
+    else if (empty >= 0) next = items.map((it, j) => (j === empty ? entry : it));
+    else if (items.length < MAX_ITEMS) next = [...items, entry];
+    else next = [...items.slice(0, -1), entry];
     setMode('form');
-    setForm({ date: availability.date, start, end, court });
+    setForm({ date: availability.date, items: next });
     setTimeout(() => prepareButton.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   }
 
@@ -399,7 +423,7 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
             <textarea
               maxLength={200}
               value={command}
-              placeholder="VD: mai 18h-20h, sân nào cũng được"
+              placeholder="VD: mai 18h-20h, sân nào cũng được. Nhiều sân: chủ nhật sân 4 6-8h và sân 5 6h30-8h"
               onInput={(e) => setCommand((e.target as HTMLTextAreaElement).value)}
             />
           </label>
@@ -414,40 +438,61 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
                 onInput={(e) => setForm({ ...form, date: (e.target as HTMLInputElement).value })}
               />
             </label>
-            <div class="grid2">
-              <label class="field">
-                <span>Bắt đầu</span>
-                <select value={form.start} onChange={(e) => setForm({ ...form, start: (e.target as HTMLSelectElement).value })}>
-                  {START_SLOTS.map((t) => (
-                    <option value={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-              <label class="field">
-                <span>Kết thúc</span>
-                <select value={form.end} onChange={(e) => setForm({ ...form, end: (e.target as HTMLSelectElement).value })}>
-                  {END_SLOTS.map((t) => (
-                    <option value={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            {form.items.map((it, i) => (
+              <div class="card" key={i}>
+                {form.items.length > 1 && (
+                  <div class="row-actions">
+                    <strong>Sân {i + 1}</strong>
+                    <button type="button" class="neutral" aria-label={`Xoá sân ${i + 1}`} onClick={() => setForm({ ...form, items: form.items.filter((_, j) => j !== i) })}>
+                      Xoá
+                    </button>
+                  </div>
+                )}
+                <div class="grid2">
+                  <label class="field">
+                    <span>Bắt đầu</span>
+                    <select value={it.start} onChange={(e) => setItem(i, { start: (e.target as HTMLSelectElement).value })}>
+                      {START_SLOTS.map((t) => (
+                        <option value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Kết thúc</span>
+                    <select value={it.end} onChange={(e) => setItem(i, { end: (e.target as HTMLSelectElement).value })}>
+                      {END_SLOTS.map((t) => (
+                        <option value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Sân</span>
+                  <select
+                    value={it.court === null ? '' : String(it.court)}
+                    onChange={(e) => {
+                      const v = (e.target as HTMLSelectElement).value;
+                      setItem(i, { court: v === '' ? null : Number(v) });
+                    }}
+                  >
+                    <option value="">Sân bất kỳ (ưu tiên 4–9, rồi 3, 2, 1)</option>
+                    {COURTS.map((c) => (
+                      <option value={String(c)}>C.Lông {c}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ))}
             {timeError && <p class="error">{timeError}</p>}
-            <label class="field">
-              <span>Sân</span>
-              <select
-                value={form.court === null ? '' : String(form.court)}
-                onChange={(e) => {
-                  const v = (e.target as HTMLSelectElement).value;
-                  setForm({ ...form, court: v === '' ? null : Number(v) });
-                }}
+            {form.items.length < MAX_ITEMS && (
+              <button
+                type="button"
+                class="neutral"
+                onClick={() => setForm({ ...form, items: [...form.items, { start: first.start, end: first.end, court: null }] })}
               >
-                <option value="">Sân bất kỳ (ưu tiên 4–9, rồi 3, 2, 1)</option>
-                {COURTS.map((c) => (
-                  <option value={String(c)}>C.Lông {c}</option>
-                ))}
-              </select>
-            </label>
+                + Thêm sân (đặt chung một đơn)
+              </button>
+            )}
           </>
         )}
       </section>
@@ -477,10 +522,10 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
       {phase === 'idle' && shownAvailability && (
         <Availability
           result={shownAvailability}
-          start={form.start}
-          end={form.end}
+          start={first.start}
+          end={first.end}
           onPick={pickCourt}
-          onPickSlot={(start, end) => setForm({ ...form, start, end })}
+          onPickSlot={(start, end) => setItem(0, { start, end })}
         />
       )}
 
@@ -489,8 +534,15 @@ export function Booking({ baseUrl }: { baseUrl: string }) {
       {(phase === 'prepared' || phase === 'confirming') && prepared && s && expires && (
         <div class="card">
           <p>
-            Ngày {s.date.split('-').reverse().join('/')} · {s.court} · {s.start}–{s.end} · {formatVnd(s.total)}
+            Ngày {s.date.split('-').reverse().join('/')} · {formatVnd(s.total)}
           </p>
+          <ul>
+            {s.lines.map((l) => (
+              <li>
+                {l.court} · {l.start}–{l.end}
+              </li>
+            ))}
+          </ul>
           {prepared.screenshot && <ShotViewer src={prepared.screenshot} alt="Trang xác nhận trên Alobo" />}
           <p class="hint">
             Kiểm tra tên và số điện thoại trong ảnh. Hết hạn lúc {p2(expires.getHours())}:{p2(expires.getMinutes())}.

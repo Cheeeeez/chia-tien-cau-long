@@ -1,4 +1,4 @@
-import type { Confirmed, Paid, Prepared } from './booking';
+import type { BookingForm, Confirmed, Paid, Prepared } from './booking';
 import type { Debt, Member, SavedDraft } from './types';
 
 const ROSTER_KEY = 'caulong.roster.v1';
@@ -189,7 +189,7 @@ export interface BookingFlow {
   feeAdded: boolean;
   mode: 'command' | 'form';
   command: string;
-  form: { date: string; start: string; end: string; court: number | null };
+  form: BookingForm;
   savedAt: number;
 }
 
@@ -219,6 +219,18 @@ export function saveBookingFlow(f: BookingFlow | null): void {
 export function loadBookingFlow(): BookingFlow | null {
   try {
     const f = JSON.parse(localStorage.getItem(FLOW_KEY) ?? 'null') as BookingFlow | null;
+    // Bản lưu trước khi hỗ trợ nhiều sân (form và tóm tắt có sân/giờ phẳng): đổi sang dạng mới để người đang dở
+    // chuyển khoản lúc nâng cấp không mất mã QR.
+    if (f && typeof f === 'object') {
+      if (f.form && !Array.isArray(f.form.items)) {
+        const old = f.form as unknown as { date: string; start: string; end: string; court: number | null };
+        f.form = { date: old.date, items: [{ start: old.start, end: old.end, court: old.court ?? null }] };
+      }
+      const sum = f.prepared?.summary as unknown as { court?: string; start?: string; end?: string; lines?: unknown } | undefined;
+      if (sum && !Array.isArray(sum.lines) && typeof sum.court === 'string' && typeof sum.start === 'string' && typeof sum.end === 'string') {
+        sum.lines = [{ court: sum.court, start: sum.start, end: sum.end }];
+      }
+    }
     const ok =
       f &&
       typeof f === 'object' &&
@@ -226,6 +238,10 @@ export function loadBookingFlow(): BookingFlow | null {
       f.prepared &&
       typeof f.prepared.id === 'string' &&
       f.prepared.summary &&
+      Array.isArray(f.prepared.summary.lines) &&
+      f.form &&
+      Array.isArray(f.form.items) &&
+      f.form.items.length > 0 &&
       typeof f.savedAt === 'number' &&
       Date.now() - f.savedAt < FLOW_MAX_AGE &&
       (f.phase !== 'prepared' || f.prepared.expiresAt > Date.now()) &&
