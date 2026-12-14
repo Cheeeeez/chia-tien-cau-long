@@ -163,14 +163,6 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
   const patchExpense = (key: string, patch: Partial<DraftExpense>) =>
     setDraft((d) => ({ ...d, expenses: d.expenses.map((x) => (x.key === key ? { ...x, ...patch } : x)) }));
 
-  const startBoard = () => {
-    if (!shared && !window.confirm('Bảng này chưa chia sẻ. Xoá hết để tạo bảng mới?')) return;
-    const b = newBoard(today());
-    setSession(b.session);
-    setShared(false);
-    setDraft(b.draft);
-  };
-
   const setWeight = (id: string, w: number) =>
     setDraft((d) => ({ ...d, weights: { ...d.weights, [id]: w } }));
 
@@ -196,12 +188,15 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
   const errors = validateDraft(roster, draft, open);
   let result = null;
   let url = '';
+  // Ghi trạng thái hiện tại của bảng vào sổ nợ (khoản "Để lần sau" + nợ cũ đã cộng). null khi bảng đang lỗi.
+  let commitLedger: (() => void) | null = null;
+  let deferredCount = 0;
   if (errors.length === 0) {
     const bill = draftToBill(roster, draft, open);
     const s = settle(bill);
     url = billUrl(baseUrl, bill);
-    const commit = () => {
-      setShared(true);
+    deferredCount = s.deferred.length;
+    commitLedger = () =>
       setLedger((l) =>
         commitBill(
           l,
@@ -210,6 +205,9 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
           s.deferred.map((t) => ({ from: ids[t.from], to: ids[t.to], amount: t.amount, date: draft.date })),
         ),
       );
+    const commit = () => {
+      setShared(true);
+      commitLedger!();
     };
     // Đã rút gọn sẵn (xem useEffect bên dưới) nên await trả về ngay, giữ nguyên thao tác người dùng cho navigator.share.
     // commit() chạy trước mọi await.
@@ -248,12 +246,27 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
           <a class="btn" href={url} target="_blank" rel="noreferrer">Mở link</a>
         </div>
         {(applied.length > 0 || s.deferred.length > 0) && (
-          <p class="hint">Khoản “Để lần sau” và “Nợ lần trước” được lưu khi bấm Chia sẻ hoặc Copy.</p>
+          <p class="hint">Khoản “Để lần sau” và “Nợ lần trước” được lưu khi bấm Chia sẻ, Copy hoặc Tạo bảng mới.</p>
         )}
         {feedback && <p class="hint" role="status">{feedback}</p>}
       </>
     );
   }
+
+  const startBoard = () => {
+    if (!shared) {
+      const msg = deferredCount > 0
+        ? 'Bảng này chưa chia sẻ. Tạo bảng mới? Các khoản “Để lần sau” vẫn được giữ ở mục Nợ lần trước.'
+        : 'Bảng này chưa chia sẻ. Xoá hết để tạo bảng mới?';
+      if (!window.confirm(msg)) return;
+    }
+    // Chốt sổ trước khi đổi phiên để khoản "Để lần sau" không bị mất; bảng chưa chia sẻ và không có khoản nào thì không đụng sổ.
+    if (commitLedger && (shared || deferredCount > 0)) commitLedger();
+    const b = newBoard(today());
+    setSession(b.session);
+    setShared(false);
+    setDraft(b.draft);
+  };
 
   // Rút gọn trước khi người dùng bấm. Chờ 1.5s sau lần sửa cuối để không tốn giới hạn 5 request/phút của dịch vụ.
   useEffect(() => {
