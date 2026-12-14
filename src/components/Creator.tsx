@@ -264,7 +264,7 @@ export function Creator({ baseUrl }: { baseUrl: string }) {
 
   return (
     <main>
-      <h1>🏸 Chia tiền cầu lông</h1>
+      <h1>🏸 Goodminton</h1>
       <div class="top-actions">
         <a class="tile" href="?dat-san">
           <span class="tile-icon" aria-hidden="true">🗓</span>

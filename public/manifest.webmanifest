@@ -1,7 +1,7 @@
 {
-  "name": "Chia tiền cầu lông",
-  "short_name": "Chia tiền",
-  "description": "Chia tiền sân + cầu, chuyển khoản nhanh bằng VietQR",
+  "name": "Goodminton",
+  "short_name": "Goodminton",
+  "description": "Đặt sân, chia tiền sân + cầu, chuyển khoản nhanh bằng VietQR",
   "lang": "vi",
   "id": "./",
   "start_url": "./",
