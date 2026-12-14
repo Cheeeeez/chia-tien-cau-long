@@ -30,7 +30,7 @@ export type Draft = {
   weights: Record<string, number>; // memberId -> suất; không có key = không đi
   defer: string[]; // deferKey(fromId, toId) của các khoản chuyển bấm "Để lần sau"
 };
-/** Khoản nợ chờ trong localStorage. src: id phiên đã sinh ra nó, hoặc 'manual'. usedBy: id phiên đã cộng nó vào bill. */
-export type Debt = { id: string; from: string; to: string; amount: number; date: string; src: string; usedBy?: string };
+/** Khoản nợ chờ trong localStorage. src: id phiên đã sinh ra nó, hoặc 'manual'. usedBy: id phiên đã cộng nó vào bill. note: ghi chú nợ gì (chỉ nợ nhập tay, không bắt buộc). */
+export type Debt = { id: string; from: string; to: string; amount: number; date: string; src: string; usedBy?: string; note?: string };
 /** Bảng chia tiền đang làm, lưu localStorage. session: id phiên của sổ nợ (Debt.src/usedBy); shared: đã bấm Chia sẻ/Copy ít nhất một lần. */
 export type SavedDraft = { session: string; shared: boolean; draft: Draft };

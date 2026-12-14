@@ -3,8 +3,8 @@ import { formatVnd } from '../lib/money';
 import { formatDate } from '../lib/text';
 import type { Debt, Member } from '../lib/types';
 
-type Form = { from: string; to: string; amount: string };
-const empty: Form = { from: '', to: '', amount: '' };
+type Form = { from: string; to: string; amount: string; note: string };
+const empty: Form = { from: '', to: '', amount: '', note: '' };
 
 export function DebtsEditor({
   roster,
@@ -16,7 +16,7 @@ export function DebtsEditor({
   roster: Member[];
   debts: Debt[];
   applied: Set<string>;
-  onAdd: (d: { from: string; to: string; amount: number }) => void;
+  onAdd: (d: { from: string; to: string; amount: number; note?: string }) => void;
   onRemove: (id: string) => void;
 }) {
   const [form, setForm] = useState<Form | null>(null);
@@ -33,7 +33,8 @@ export function DebtsEditor({
     if (form.amount === '' || !Number.isInteger(amount) || amount < 1000 || amount > 100_000_000) {
       return setError('Số tiền phải là số nguyên từ 1.000đ đến 100.000.000đ');
     }
-    onAdd({ from: form.from, to: form.to, amount });
+    const note = form.note.trim();
+    onAdd({ from: form.from, to: form.to, amount, ...(note ? { note } : {}) });
     setForm(null);
     setError('');
   };
@@ -53,6 +54,7 @@ export function DebtsEditor({
                 <strong>
                   {name(d.from)} → {name(d.to)}: {formatVnd(d.amount)}
                 </strong>
+                {d.note && <div>{d.note}</div>}
                 <div class="muted">
                   {applied.has(d.id)
                     ? 'Cộng vào bill này'
@@ -88,6 +90,10 @@ export function DebtsEditor({
           <label class="field">
             <span>Số tiền (đ)</span>
             <input type="number" step="1000" min="1000" inputMode="numeric" value={form.amount} onInput={set('amount')} />
+          </label>
+          <label class="field">
+            <span>Ghi chú (không bắt buộc)</span>
+            <input type="text" maxLength={60} placeholder="VD: tiền nước, tiền cầu..." value={form.note} onInput={set('note')} />
           </label>
           {error && <p class="error">{error}</p>}
           <div class="row-actions">

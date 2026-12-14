@@ -51,7 +51,8 @@ const isDebt = (x: unknown): x is Debt => {
     typeof d.amount === 'number' &&
     Number.isInteger(d.amount) &&
     d.amount > 0 &&
-    (d.usedBy === undefined || typeof d.usedBy === 'string')
+    (d.usedBy === undefined || typeof d.usedBy === 'string') &&
+    (d.note === undefined || typeof d.note === 'string')
   );
 };
 
